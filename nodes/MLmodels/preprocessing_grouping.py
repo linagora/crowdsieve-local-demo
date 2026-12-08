@@ -1,29 +1,11 @@
 """Preprocessing for the Grouping model: per-IP, per-/24 and per-ASN tables from the CrowdSieve DB.
 
-load() reads the CrowdSieve database (read-only) once and builds, for one batch:
-  - the alerts of the period, with the IP fixed for llng/* alerts (their IP is in source_value)
-  - ban windows from the decisions table: start = created_at (or the alert's received_at if empty),
-    end = start + duration; a Range decision applies to the alert IPs inside it (IPv4); overlapping
-    bans of the same IP are merged
-  - per IP: alerts seen, alerts carried for bans, last ban end, real alerts since that end
-  - per /24 and per ASN: the features of the model and the evidence columns
-  - the usernames each IP tried (for the campaign graph), without the llng/* alerts
-
-Ban handling: a banned IP leaves no alert, so a ban must not make its network look quiet. Each IP gets
-back its alert rate in the HISTORY_DAYS before a ban x the banned hours inside the period, with a weight
-that halves every HALF_LIFE_DAYS since the ban started (both chosen with a replay of 30- and 60-day bans
-on past data: it gave the ranking of /24s closest to the truth). The weight decays, so one ban adds at
-most about 10 days of the pre-ban rate. Carried alerts are never counted as real ones:
-real_alerts_since_last_ban only counts alerts actually received, so that the decision step can refuse
-a new ban based on carried activity alone (no feedback loop).
-
-The data is frozen: the period ends at the last alert (or at `until`), never at now().
-Production uses PostgreSQL with the same schema: only connect() has to change.
-
 Usage (from the repository root):
     from nodes.MLmodels.preprocessing_grouping import load
     data = load("crowdsieve.db")
     data = load("crowdsieve.db", until="2026-10-01T00:00:00Z")
+    data = load("data/merged.db", since="2026-10-01", until="2026-11-01")
+    data = load("data/merged.db", days=30)   # last 30 days of the data
     data.ips, data.subnets, data.asns, data.user_links, data.period_start, data.period_end
 """
 
@@ -35,31 +17,42 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-# Ban handling (see the module docstring)
+# Ban handling parameters. The half-life is used to compute the integral of 0.5 ** (age / H) over the banned hours
 HALF_LIFE_DAYS = 7
 HISTORY_DAYS = 7
 # A network is flagged as "quieter than it is" when bans cover more than this share of its IP time
-# (in the replay, 20% still flagged every top /24 that the bans pushed down)
 BAN_FLAG_SHARE = 0.2
 
-# Model features. active_ratio = active_days / period length; kept so that the results stay those
-# validated before. ASNs range from 2 to 1000+ IPs, so their features are per-IP averages and shares
-# only (with totals, every big ASN was an anomaly because of its size, not its behaviour).
-SUBNET_FEATURES = ["total_alerts", "machines", "active_days", "active_ratio",
-                   "n_ips", "top_ip_share", "mean_ip_days", "max_streak_days"]
-ASN_FEATURES = ["mean_ip_alerts", "mean_ip_machines", "mean_ip_days", "multi_agent_share"]
+# Model features
+SUBNET_FEATURES = [
+    "total_alerts",     # number of all alerts from the /24, including carried ones
+    "machines",         # number of distinct machines that saw the /24
+    "active_days",      # number of distinct days with at least one alert from the /24
+    "active_ratio",     # active_ratio = active_days / period length; kept so that the results stay those validated before
+    "n_ips",            # number of distinct IPs of the /24
+    "top_ip_share",     # top_ip_share = max(n_alerts of an IP) / total_alerts; 1 = all alerts from one IP
+    "mean_ip_days",     # mean_ip_days = mean(n_days of the IPs); n_days = number of distinct days with at least one alert from the IP
+    "max_streak_days",  # max_streak_days = max run of consecutive days with at least one alert from the /24
+]
+ASN_FEATURES = [
+    "mean_ip_alerts",   # mean_ip_alerts = mean(n_alerts of the IPs); n_alerts = number of alerts from the IP, including carried ones
+    "mean_ip_machines", # mean_ip_machines = mean(n_machines of the IPs); n_machines = number of distinct machines that saw the IP
+    "mean_ip_days",     # mean_ip_days = mean(n_days of the IPs); n_days = number of distinct days with at least one alert from the IP
+    "multi_agent_share",# multi_agent_share = fraction of the IPs that attack 2 or more machines
+]
 
 
 @dataclass
 class GroupingData:
-    ips: pd.DataFrame       # one row per IP
-    subnets: pd.DataFrame   # one row per IPv4 /24
-    asns: pd.DataFrame      # one row per ASN
-    user_links: pd.DataFrame  # one row per (ip, username), llng/* left out; never written out
+    ips: pd.DataFrame           # one row per IP
+    subnets: pd.DataFrame       # one row per IPv4 /24
+    asns: pd.DataFrame          # one row per ASN
+    user_links: (pd.DataFrame)  # one row per (ip, username), llng/* left out; never written out
     period_start: datetime
     period_end: datetime
 
 
+## --until -> time
 def _parse_time(value: str) -> datetime:
     t = datetime.fromisoformat(value)
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
@@ -74,7 +67,8 @@ def connect(db_path) -> duckdb.DuckDBPyConnection:
 
 
 # --- Alerts of the period --------------------------------------------------------------------------
-
+# TABLE: alerts(id, machine_id, scenario, ip, asn, received_at, has_decisions, context, subnet, day)
+# for llng/* alerts, the IP is in source_value, not source_ip; the subnet is the /24 of the IP
 ALERTS_SQL = """
 CREATE TABLE alerts AS
 SELECT *,
@@ -96,7 +90,15 @@ WHERE ip IS NOT NULL AND received_at IS NOT NULL {time_filter}
 # --- Ban windows -----------------------------------------------------------------------------------
 
 # Go-style durations as CrowdSec writes them, e.g. "4h", "167h59m58.5s", "-1m3s" (already expired)
-_UNIT_SECONDS = {"h": 3600, "m": 60, "s": 1, "ms": 1e-3, "us": 1e-6, "µs": 1e-6, "ns": 1e-9}
+_UNIT_SECONDS = {
+    "h": 3600,
+    "m": 60,
+    "s": 1,
+    "ms": 1e-3,
+    "us": 1e-6,
+    "µs": 1e-6,
+    "ns": 1e-9,
+}
 _PART = re.compile(r"(\d+(?:\.\d+)?)(ms|us|µs|ns|h|m|s)")
 
 
@@ -113,6 +115,7 @@ def duration_hours(text):
     return sign * sum(float(n) * _UNIT_SECONDS[u] for n, u in parts) / 3600
 
 
+# ip4 -> integer for range decisions, SQL function.
 IP4_MACRO = r"""
 CREATE OR REPLACE MACRO ip4(s) AS CASE WHEN regexp_full_match(s, '\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}') THEN
     TRY_CAST(split_part(s, '.', 1) AS BIGINT) * 16777216 + TRY_CAST(split_part(s, '.', 2) AS BIGINT) * 65536
@@ -120,6 +123,7 @@ CREATE OR REPLACE MACRO ip4(s) AS CASE WHEN regexp_full_match(s, '\d{1,3}\.\d{1,
 """
 
 # One row per (decision, IP it applies to); only bans that started before the end of the period
+# TABLE: bans(ip, t_start, t_end)
 BANS_SQL = """
 CREATE TABLE bans AS
 WITH dec AS (
@@ -145,6 +149,8 @@ FROM ok o JOIN ips i
 """
 
 # Merge overlapping bans of the same IP (gaps and islands)
+# e.g. 1h ban at 10:00, 2h ban at 10:30 -> one ban from 10:00 to 12:30
+# TABLE: windows(ip, t_start, t_end)
 WINDOWS_SQL = """
 CREATE TABLE windows AS
 WITH s AS (
@@ -162,6 +168,7 @@ SELECT ip, min(t_start) AS t_start, max(t_end) AS t_end FROM g GROUP BY ip, grp
 
 # Alerts a ban may have hidden, per IP: rate before the ban x integral of 0.5 ** (age / H) over the
 # banned hours inside the period (age = time since the ban started)
+# TABLE: carry(ip, carried, banned_hours)
 CARRY_SQL = """
 CREATE TABLE carry AS
 WITH w AS (
@@ -183,7 +190,8 @@ FROM r GROUP BY ip
 """
 
 # --- Per IP ----------------------------------------------------------------------------------------
-
+# one row per IP, with the number of alerts seen, the number of carried alerts, the last ban end,
+# and the number of real alerts since that end (0 if the IP had no ban)
 IPS_SQL = """
 WITH last_ban AS (SELECT ip, max(t_end) AS last_ban_end FROM windows GROUP BY ip)
 SELECT a.ip, any_value(a.subnet) AS subnet, any_value(a.asn) AS asn,
@@ -201,7 +209,7 @@ ORDER BY a.ip
 """
 
 # --- Per network (/24 or ASN) ----------------------------------------------------------------------
-
+# one row per /24 or ASN, with the features of the model and the evidence columns
 NETWORK_SQL = """
 WITH b AS (SELECT {unit} AS unit, * FROM alerts WHERE {unit} IS NOT NULL),
 per_ip AS (
@@ -252,7 +260,6 @@ JOIN (SELECT unit, max(run_days) AS max_streak_days FROM runs GROUP BY unit) r U
 ORDER BY a.unit
 """
 
-
 # --- Username links (campaign graph) ---------------------------------------------------------------
 
 # One row per (IP, username tried). Context values are JSON arrays stored as strings, e.g. "[\"root\"]".
@@ -266,27 +273,74 @@ ORDER BY a.ip, username
 """
 
 
-def load(db_path, until: str | None = None, half_life_days: float = HALF_LIFE_DAYS,
-         history_days: float = HISTORY_DAYS) -> GroupingData:
-    """Read the database once and build the per-IP, per-/24 and per-ASN tables of one batch."""
+def load(
+    db_path,
+    until: str | None = None,
+    half_life_days: float = HALF_LIFE_DAYS,
+    history_days: float = HISTORY_DAYS,
+    since: str | None = None,
+    days: float | None = None,
+) -> GroupingData:
+    """Read the database once and build the per-IP, per-/24 and per-ASN tables of one batch.
+
+    Alerts used: received in [since, until), then only the last `days` days before the last alert
+    of that range. All three are optional (default: all the alerts of the database).
+
+    1. connect -> ALERTS_SQL (+ days) -> period_start, period_end
+    2. distinct durations -> durations table
+    3. IP4_MACRO -> BANS_SQL -> WINDOWS_SQL -> CARRY_SQL
+    4. IPS_SQL, NETWORK_SQL (subnet, asn) -> pandas tables, then add ban_flag
+    5. USER_LINKS_SQL -> pandas table, and return everything as GroupingData
+    """
     con = connect(db_path)
-    time_filter = f"AND received_at < '{_parse_time(until).isoformat()}'::TIMESTAMPTZ" if until else ""
+    time_filter = ""
+    if since:
+        time_filter += f" AND received_at >= '{_parse_time(since).isoformat()}'::TIMESTAMPTZ"
+    if until:
+        time_filter += f" AND received_at < '{_parse_time(until).isoformat()}'::TIMESTAMPTZ"
     con.execute(ALERTS_SQL.format(time_filter=time_filter))
-    period_start, period_end = con.execute("SELECT min(received_at), max(received_at) FROM alerts").fetchone()
+    if days:
+        # The last `days` days before the last alert (the data is fixed: no now())
+        con.execute(
+            "DELETE FROM alerts WHERE received_at < (SELECT max(received_at) FROM alerts) "
+            "- to_microseconds(CAST($seconds * 1e6 AS BIGINT))",
+            {"seconds": float(days) * 86400},
+        )
+    period_start, period_end = con.execute(
+        "SELECT min(received_at), max(received_at) FROM alerts"
+    ).fetchone()
     if period_start is None:
         raise ValueError("no alert in the period")
     period_hours = max((period_end - period_start).total_seconds() / 3600, 1e-9)
 
     # Ban windows (durations are parsed in Python)
-    distinct = [r[0] for r in con.execute("SELECT DISTINCT duration FROM cs.decisions").fetchall()]
-    con.register("durations", pd.DataFrame({
-        "duration": pd.Series(distinct, dtype="object"),
-        "hours": pd.Series([duration_hours(d) for d in distinct], dtype="float64")}))
+    distinct = [
+        r[0]
+        for r in con.execute("SELECT DISTINCT duration FROM cs.decisions").fetchall()
+    ]
+    con.register(
+        "durations",
+        pd.DataFrame(
+            {
+                "duration": pd.Series(distinct, dtype="object"),
+                "hours": pd.Series(
+                    [duration_hours(d) for d in distinct], dtype="float64"
+                ),
+            }
+        ),
+    )
     con.execute(IP4_MACRO)
     con.execute(BANS_SQL, {"period_end": period_end})
     con.execute(WINDOWS_SQL)
-    con.execute(CARRY_SQL, {"period_start": period_start, "period_end": period_end,
-                            "history_hours": float(history_days * 24), "h": float(half_life_days * 24)})
+    con.execute(
+        CARRY_SQL,
+        {
+            "period_start": period_start,
+            "period_end": period_end,
+            "history_hours": float(history_days * 24),
+            "h": float(half_life_days * 24),
+        },
+    )
 
     ips = con.execute(IPS_SQL, {"period_end": period_end}).df()
     params = {"period_days": period_hours / 24, "period_hours": period_hours}

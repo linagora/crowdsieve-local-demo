@@ -25,19 +25,15 @@ Output: one JSON object per IP of the batch, flagged or not (shared format of th
                real_alerts_since_last_ban only counts received alerts (never carried ones), so that
                the decision step can refuse a new ban based on carried activity alone.
 
-The output contains real IPs: it is written under data/ (not committed). Only counts are printed.
+This file only defines the model. To run it from the command line and write the JSON file, use
+run_grouping.py.
 
-Usage (from the repository root, venv activated):
-    python nodes/MLmodels/model_grouping.py --db crowdsieve_10.db
-    python nodes/MLmodels/model_grouping.py --db crowdsieve_10.db --until 2026-10-20 --out data/ml/grouping_1020
-    python nodes/MLmodels/model_grouping.py --db crowdsieve_10.db --no-asn --no-graph
-
+Usage (from the repository root):
     from nodes.MLmodels.model_grouping import run
-    outputs = run("crowdsieve.db")          # list of dicts, one per IP
+    outputs = run("data/merged.db")          # list of dicts, one per IP
+    outputs = run("data/merged.db", days=30) # only the last 30 days of the data
 """
 
-import argparse
-import json
 import math
 import sys
 from pathlib import Path
@@ -53,7 +49,6 @@ except ImportError:  # run as a script
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from preprocessing_grouping import ASN_FEATURES, SUBNET_FEATURES, load
 
-ROOT = Path(__file__).resolve().parents[2]
 MODEL_NAME = "subnet_asn_anomaly"
 # Same settings as the validated runs (and as the team's IP-level Isolation Forest)
 N_ESTIMATORS = 200
@@ -218,14 +213,16 @@ def _summary(ip_row: dict, subnet: dict | None, asn: dict | None, campaign: dict
     return text
 
 
-def run(db_path, until: str | None = None, use_asn: bool = True, use_graph: bool = True) -> list[dict]:
-    """Score the /24s (and ASNs), find the campaigns, and return one JSON-ready dict per IP."""
-    return _build(db_path, until, use_asn, use_graph)[0]
+def run(db_path, until: str | None = None, use_asn: bool = True, use_graph: bool = True,
+        since: str | None = None, days: float | None = None) -> list[dict]:
+    """Score the /24s (and ASNs), find the campaigns, and return one JSON-ready dict per IP.
+    since / until / days select the alerts used (see preprocessing_grouping.load); default: all."""
+    return build(db_path, until, use_asn, use_graph, since, days)[0]
 
 
-def _build(db_path, until, use_asn, use_graph) -> tuple[list[dict], dict]:
-    """The per-IP outputs, and counts for the command line (computed on the internal tables)."""
-    data = load(db_path, until)
+def build(db_path, until, use_asn, use_graph, since=None, days=None) -> tuple[list[dict], dict]:
+    """The per-IP outputs, and counts for run_grouping.py (computed on the internal tables)."""
+    data = load(db_path, until, since=since, days=days)
     subnets = score_networks(data.subnets, SUBNET_FEATURES)
     asns = score_networks(data.asns, ASN_FEATURES) if use_asn else None
     banned = set(data.ips.loc[data.ips["banned"], "ip"])
@@ -263,6 +260,7 @@ def _build(db_path, until, use_asn, use_graph) -> tuple[list[dict], dict]:
 
     ips = data.ips
     stats = {
+        "days": (data.period_end - data.period_start).total_seconds() / 86400,
         "ips": len(ips), "flagged": sum(o["flag"] for o in outputs),
         "no_subnet": int(ips["subnet"].isna().sum()),
         "subnet_not_scored": int(ips["subnet"].map(lambda s: s in subnet_rows and not subnet_rows[s]["scored"]).sum()),
@@ -276,35 +274,3 @@ def _build(db_path, until, use_asn, use_graph) -> tuple[list[dict], dict]:
         "never_banned_linked": sum(ip not in banned and c["n_banned_neighbours"] > 0 for ip, c in campaigns.items()),
     }
     return outputs, stats
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--db", type=Path, default=ROOT / "crowdsieve.db", help="source SQLite database")
-    parser.add_argument("--until", help="only use alerts received before this time (ISO, UTC)")
-    parser.add_argument("--out", type=Path, default=ROOT / "data" / "ml" / "grouping", help="output folder")
-    parser.add_argument("--no-asn", action="store_true", help="leave the ASN level out")
-    parser.add_argument("--no-graph", action="store_true", help="leave the username campaign graph out")
-    args = parser.parse_args()
-
-    outputs, s = _build(args.db, args.until, use_asn=not args.no_asn, use_graph=not args.no_graph)
-    args.out.mkdir(parents=True, exist_ok=True)
-    path = args.out / "grouping_output.json"
-    path.write_text(json.dumps(outputs, ensure_ascii=False, indent=1), encoding="utf-8")
-
-    # Counts only
-    print(f"IPs: {s['ips']}, flagged: {s['flagged']}")
-    print(f"  no /24 (not IPv4): {s['no_subnet']}, /24 not scored (1 IP): {s['subnet_not_scored']}")
-    for name, n in s["networks"].items():
-        print(f"{name}: {n['units']}, scored: {n['scored']}, unusual: {n['unusual']} ({n['unusual_ips']} IPs), "
-              f"ban_flag: {n['ban_flag']}")
-    print(f"Bans: IPs with a ban: {s['banned_ips']}, still banned at the end: {s['banned_at_end']}, "
-          f"carried alerts: {s['carried']:,.0f} (seen: {s['seen']:,})")
-    if not args.no_graph:
-        print(f"Campaign graph: {s['linked']} IPs linked in {s['campaigns']} campaigns; "
-              f"never-banned IPs linked to a banned IP: {s['never_banned_linked']}")
-    print(f"Written to {path}")
-
-
-if __name__ == "__main__":
-    main()
