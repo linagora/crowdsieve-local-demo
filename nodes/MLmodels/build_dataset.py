@@ -3,7 +3,9 @@
 CrowdSieve — construction automatique du dataset de réapparition après bannissement.
 
 Entrée par défaut :
-  toutes les bases *.db de ../../data/
+  <data-dir>/merged.db et <data-dir>/merged_coverage.csv, produits par merge_dbs.py
+  (data-dir par défaut : ../../data)
+  (fusion de tous les snapshots, doublons supprimés par id)
 
 Sorties :
   crowdsieve_dataset.csv
@@ -352,17 +354,32 @@ def main():
         description="Construit le dataset à partir de toutes les bases SQLite d'un dossier."
     )
     parser.add_argument("--data-dir", default="../../data", help="Dossier contenant les .db")
-    parser.add_argument("--pattern", default="*.db", help="Motif des bases")
+    parser.add_argument("--pattern", default="merged.db", help="Motif des bases (merged.db produite par merge_dbs.py)")
     parser.add_argument("--output", default=None)
     parser.add_argument("--report", default=None)
     parser.add_argument(
         "--coverage-csv", default=None,
-        help="CSV optionnel avec db,start,end pour les vraies fenêtres de collecte",
+        help="CSV optionnel avec db,start,end pour les vraies fenêtres de collecte "
+             "(défaut : <data-dir>/merged_coverage.csv, produit par merge_dbs.py)",
     )
     args = parser.parse_args()
     data_dir = Path(args.data_dir).resolve()
     output_path = Path(args.output) if args.output else data_dir / "crowdsieve_dataset.csv"
     report_path = Path(args.report) if args.report else data_dir / "crowdsieve_dataset_report.txt"
+
+    # Fichier donné explicitement mais absent : probablement une faute de frappe, on s'arrête.
+    # Fichier par défaut absent : on estime la couverture à partir des bases, avec un avertissement.
+    if args.coverage_csv:
+        coverage_csv = Path(args.coverage_csv)
+        if not coverage_csv.exists():
+            raise FileNotFoundError(f"Fichier de couverture introuvable : {coverage_csv}")
+    else:
+        coverage_csv = data_dir / "merged_coverage.csv"
+        if not coverage_csv.exists():
+            # ASCII only: the Windows console (cp932) cannot print accented letters
+            print(f"WARNING: {coverage_csv} not found, coverage estimated from the databases "
+                  "(wrong for merged.db: gaps between snapshots are lost)")
+            coverage_csv = None
 
     db_paths = sorted(p for p in data_dir.glob(args.pattern) if p.is_file())
     if not db_paths:
@@ -382,8 +399,8 @@ def main():
 
     alerts, decisions, estimated_coverage, per_db = load_all_databases(db_paths)
     coverage = (
-        read_explicit_coverage(args.coverage_csv)
-        if args.coverage_csv else estimated_coverage
+        read_explicit_coverage(coverage_csv)
+        if coverage_csv else estimated_coverage
     )
 
     dataset, stats = make_dataset(alerts, decisions, coverage)
@@ -405,7 +422,7 @@ def main():
         f"Label 0 — aucun signal durant 7 jours complets : {stats['negative']}",
         "",
         "RÈGLES APPLIQUÉES",
-        "- Toutes les bases sont fusionnées avant la reconstruction des épisodes.",
+        "- Les snapshots sont fusionnés par merge_dbs.py (doublons supprimés par id).",
         "- Les lignes strictement identiques entre snapshots sont dédupliquées.",
         "- Les épisodes d'une même IP sont fusionnés si les bannissements se chevauchent.",
         "- Les décisions CrowdSieve sont exclues ; origines retenues : CrowdSec et LLNG.",
@@ -419,7 +436,7 @@ def main():
         "ATTENTION — COUVERTURE",
         (
             "Fenêtres explicites fournies par --coverage-csv."
-            if args.coverage_csv else
+            if coverage_csv else
             "Fenêtres estimées avec les dates min/max présentes dans chaque base. "
             "Cette approximation ne remplace pas les bornes réelles de collecte."
         ),
