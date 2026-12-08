@@ -6,6 +6,7 @@
 *.part
 *.sqlite
 *.sqlite3
+data/
 
 # Local settings
 .env
@@ -13,3 +14,6 @@
 # GeoIP database (build-geoip.sh)
 geoip/
 *.mmdb
+
+# Python
+__pycache__/
