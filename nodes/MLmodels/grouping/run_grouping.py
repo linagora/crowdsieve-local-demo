@@ -1,18 +1,12 @@
 """Run the Grouping model on a CrowdSieve database and write its JSON output (one object per IP).
-
-The model itself (Isolation Forest per /24 and ASN, username campaign graph, summaries) is in
-model_grouping.py; this script only reads the arguments, writes the file and prints counts.
-
-The output contains real IPs: it is written under data/ (not committed). Only counts are printed.
-
 By default all the alerts of data/merged.db (made by merge_dbs.py) are used. --since, --until and
 --days select a time range (the data is fixed: --days counts back from the last alert, not from now).
 
 Usage (from the repository root, venv activated):
-    python nodes/MLmodels/run_grouping.py
-    python nodes/MLmodels/run_grouping.py --days 30
-    python nodes/MLmodels/run_grouping.py --since 2026-10-01 --until 2026-11-01 --out data/ml/grouping_oct
-    python nodes/MLmodels/run_grouping.py --db crowdsieve_10.db --no-asn --no-graph
+    python nodes/MLmodels/grouping/run_grouping.py
+    python nodes/MLmodels/grouping/run_grouping.py --days 30
+    python nodes/MLmodels/grouping/run_grouping.py --since 2026-10-01 --until 2026-11-01 --out data/ml/grouping_oct
+    python nodes/MLmodels/grouping/run_grouping.py --db crowdsieve_10.db --no-asn --no-graph
 """
 
 import argparse
@@ -20,10 +14,10 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))  # allow `python nodes/MLmodels/run_grouping.py`
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))  # allow `python nodes/MLmodels/grouping/run_grouping.py`
 
-from nodes.MLmodels.model_grouping import build  # noqa: E402
+from nodes.MLmodels.grouping.model_grouping import build  # noqa: E402
 
 
 def main() -> None:

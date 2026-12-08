@@ -1,17 +1,5 @@
 """Grouping model: /24 and ASN Isolation Forest + username campaign graph, one JSON object per IP.
 
-Main part: finds networks that behave unusually. Features per /24 and per ASN come from
-preprocessing_grouping.py (with the ban correction: a ban does not make a network look quiet). An
-Isolation Forest is fitted on each level; networks with fewer than MIN_IPS IPs are not scored (one IP is
-not a network, and a Range decision only makes sense for several IPs).
-
-Supporting part (evidence only, never changes the flag): a graph of IPs that tried the same rare
-usernames (llng/* alerts left out), which finds campaigns spread over different networks, e.g. IPs not
-banned yet that use the same wordlist as banned ones. Settings of the validated graph method: a username
-counts when 2+ IPs and at most 5% of the IPs with usernames tried it; two IPs are linked when they share
-3+ such usernames, each adding 1 / ln(1 + IPs using it) (rare names weigh more); Louvain finds the
-campaigns. Usernames themselves are never written out, only counts.
-
 Output: one JSON object per IP of the batch, flagged or not (shared format of the team):
   ip           key used to aggregate the models
   model        "subnet_asn_anomaly"
@@ -25,11 +13,9 @@ Output: one JSON object per IP of the batch, flagged or not (shared format of th
                real_alerts_since_last_ban only counts received alerts (never carried ones), so that
                the decision step can refuse a new ban based on carried activity alone.
 
-This file only defines the model. To run it from the command line and write the JSON file, use
-run_grouping.py.
 
 Usage (from the repository root):
-    from nodes.MLmodels.model_grouping import run
+    from nodes.MLmodels.grouping.model_grouping import run
     outputs = run("data/merged.db")          # list of dicts, one per IP
     outputs = run("data/merged.db", days=30) # only the last 30 days of the data
 """
@@ -43,7 +29,7 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest
 
-try:  # imported as nodes.MLmodels.model_grouping
+try:  # imported as nodes.MLmodels.grouping.model_grouping
     from .preprocessing_grouping import ASN_FEATURES, SUBNET_FEATURES, load
 except ImportError:  # run as a script
     sys.path.insert(0, str(Path(__file__).resolve().parent))

@@ -1,7 +1,7 @@
 """Preprocessing for the Grouping model: per-IP, per-/24 and per-ASN tables from the CrowdSieve DB.
 
 Usage (from the repository root):
-    from nodes.MLmodels.preprocessing_grouping import load
+    from nodes.MLmodels.grouping.preprocessing_grouping import load
     data = load("crowdsieve.db")
     data = load("crowdsieve.db", until="2026-10-01T00:00:00Z")
     data = load("data/merged.db", since="2026-10-01", until="2026-11-01")
