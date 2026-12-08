@@ -5,7 +5,7 @@ import pandas as pd
 from sklearn.cluster import HDBSCAN
 from sklearn.preprocessing import RobustScaler
 
-from config import FEATURES, FLAG_SCORE, HEAVY_TAILED, MIN_CLUSTER_SIZE, MIN_SAMPLES
+from .config import FEATURES, FLAG_SCORE, HEAVY_TAILED, MIN_CLUSTER_SIZE, MIN_SAMPLES
 
 
 def cluster(f: pd.DataFrame) -> np.ndarray:

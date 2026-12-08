@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-DATA_DIR = Path(__file__).resolve().parents[3] / "data"  # merged.db and merged_coverage.csv
+DATA_DIR = Path(__file__).resolve().parents[4] / "data"  # merged.db and merged_coverage.csv
 MODEL_NAME = "time_fingerprints"
 
 TAU_S = 300       # a pause longer than 5 min starts a new episode (calculed based on the valley of the gap histogram in the previous exploration notebook)

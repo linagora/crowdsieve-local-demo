@@ -3,18 +3,18 @@
 Pipeline: load alerts -> fingerprints per IP -> clustering + score -> JSON for the aggregator.
 
 Usage (from the repository root):
-    python nodes/MLmodels/timeModels/TimeModel1.py
+    python -m nodes.MLmodels.timeModels.fingerprints.run
 """
 
 import argparse
-import json
 from pathlib import Path
 
-from config import DATA_DIR, MODEL_NAME, TAU_S
-from features import fingerprints
-from json_writer import write_json
-from model import apply_model
-from preprocessing import load_alerts, load_banned_ips, load_coverage
+from ..common.json_writer import data_period, to_json, write_json
+from ..common.preprocessing import load_alerts, load_banned_ips, load_coverage
+from .clustering import apply_model
+from .config import DATA_DIR, TAU_S
+from .features import fingerprints
+from .report import to_records
 
 
 def main() -> None:
@@ -34,13 +34,14 @@ def main() -> None:
     f = f.round(3).sort_values("score", ascending=False)
 
     output = args.output or args.data_dir / "time_fingerprints.json"
-    records = write_json(f, MODEL_NAME, coverage, output)
+    records = to_records(f, data_period(coverage))
+    write_json(records, output)
 
     print(f"{len(f):,} IPs checked, {f.measurable.sum():,} with a measurable rhythm, {f.flag.sum()} flagged")
     print("\nIPs per cluster (-1 = noise):")
     print(f.cluster.dropna().astype(int).value_counts().sort_index().to_string())
     print("\nTop 3:")
-    print(json.dumps(records[:3], indent=2, default=lambda x: x.item()))
+    print(to_json(records[:3]))
     print(f"\nWritten to {output}")
 
 

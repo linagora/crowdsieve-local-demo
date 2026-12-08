@@ -1,11 +1,8 @@
-"""Writes the results of a time model as JSON, in the format expected by the aggregator:
-one object per IP checked: ip, model, flag, summary, data_period, evidence.
-"""
-
-import json
-from pathlib import Path
+"""Output of model 1 for the aggregator: one record per IP (flag, summary, evidence)."""
 
 import pandas as pd
+
+from .config import MODEL_NAME
 
 # Feature names in the output, readable without the code (the LLM agent reads them)
 EVIDENCE_NAMES = {
@@ -39,7 +36,7 @@ def summarize(r: pd.Series) -> str:
     return text
 
 
-def to_record(ip: str, r: pd.Series, model: str, period: dict) -> dict:
+def to_record(ip: str, r: pd.Series, period: dict) -> dict:
     """Output of one IP."""
     if r.measurable:
         evidence = {"low_and_slow_score_0_to_1": r.score,
@@ -48,15 +45,10 @@ def to_record(ip: str, r: pd.Series, model: str, period: dict) -> dict:
                     **{name: r[c] for c, name in EVIDENCE_NAMES.items()}}
     else:
         evidence = {"visits": r.n_episodes, "machines_hit": r.n_machines}
-    return {"ip": ip, "model": model, "flag": bool(r.flag), "summary": summarize(r),
+    return {"ip": ip, "model": MODEL_NAME, "flag": bool(r.flag), "summary": summarize(r),
             "data_period": period, "evidence": evidence}
 
 
-def write_json(results: pd.DataFrame, model: str, coverage: list, output: Path) -> list:
-    """Write one record per row of results (index = IP) to output, and return the records."""
-    utc = "%Y-%m-%dT%H:%M:%SZ"
-    period = {"from": coverage[0][0].strftime(utc), "to": coverage[-1][1].strftime(utc)}
-    records = [to_record(ip, r, model, period) for ip, r in results.iterrows()]
-    with open(output, "w") as out:
-        json.dump(records, out, indent=2, default=lambda x: x.item())  # .item(): numpy number -> Python
-    return records
+def to_records(results: pd.DataFrame, period: dict) -> list:
+    """One record per row of results (index = IP)."""
+    return [to_record(ip, r, period) for ip, r in results.iterrows()]

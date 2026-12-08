@@ -1,35 +1,17 @@
-"""Features: alerts -> episodes (visits) -> one time fingerprint per IP."""
+"""Features: episodes (visits) -> one time fingerprint per IP."""
 
 import numpy as np
 import pandas as pd
 
-from config import FEATURES, MIN_EPISODES, MIN_GAPS, TAU_S
-
-
-def build_episodes(alerts: pd.DataFrame, tau_s: int = TAU_S) -> pd.DataFrame:
-    """Merge the alerts of each IP into episodes: a new episode starts after a pause > tau_s.
-
-    One attacker action often fires several alerts within seconds (several machines, several
-    scenarios). A rhythm must be measured between visits, not between these duplicates.
-    """
-    a = alerts.sort_values(["ip", "t"])
-    gap = a.groupby("ip").t.diff().dt.total_seconds()  # NaN on the first alert of each IP
-    a = a.assign(episode=(gap.isna() | (gap > tau_s)).cumsum(),  # +1 at each new episode = unique id
-                 ssh=a.scenario.str.contains("ssh", na=False))
-    return (a.groupby("episode")
-             .agg(ip=("ip", "first"),
-                  start=("t", "min"),
-                  n_alerts=("t", "size"),
-                  n_machines=("machine_id", "nunique"),
-                  ssh=("ssh", "mean"))
-             .reset_index(drop=True))
+from ..common.episodes import build_episodes
+from .config import FEATURES, MIN_EPISODES, MIN_GAPS, TAU_S
 
 
 def fingerprints(alerts: pd.DataFrame, coverage: list, tau_s: int = TAU_S) -> pd.DataFrame:
     """One row per IP, columns FEATURES + measurable (enough visits and pauses to have a rhythm)."""
     e = build_episodes(alerts, tau_s).sort_values(["ip", "start"]).reset_index(drop=True)
 
-    # Pause before each visit. Unknown for the first visit of an IP, and when a hole lies between
+    # Pause before each visit. Unknown for the first visit of an IP, and when a hole lies between the two visits
     period_ends = pd.DatetimeIndex([end for _, end in coverage])
     period = pd.Series(period_ends.searchsorted(e.start), index=e.index)  # which period each visit is in
     same_ip_and_period = e.ip.eq(e.ip.shift()) & period.eq(period.shift())
