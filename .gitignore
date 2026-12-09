@@ -16,4 +16,9 @@ geoip/
 *.mmdb
 
 # Python
+.venv/
 __pycache__/
+*.pyc
+
+# Analysis outputs: they hold real data (IPs, ...), never commit
+data/
