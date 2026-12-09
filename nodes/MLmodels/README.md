@@ -1,6 +1,6 @@
 # MLmodels
 
-Models that each look at the attacking IPs from one angle, and give their opinion to the aggregator.
+Models that each look at the attacking alert from one angle, and give their opinion to the aggregator.
 
 ## 1. Merge the data (always first)
 
