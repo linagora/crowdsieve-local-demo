@@ -1,6 +1,6 @@
 # MLmodels
 
-Models that each look at the attacking alert from one angle, and give their opinion to the aggregator.
+Models that each look at the attacking IPs from one angle, and give their opinion to the aggregator.
 
 ## 1. Merge the data (always first)
 
@@ -11,17 +11,30 @@ python nodes/MLmodels/merge_dbs.py    # data/*.db -> data/merged.db + data/merge
 `merged_coverage.csv` gives the period covered by each export: the gaps between them are holes
 with no data, and models must not read them as "no attack".
 
+## 2. The models
 
-## 2. Contents
+| Folder | Question | Method | Kind |
+|---|---|---|---|
+| [`timeModels/`](timeModels/) | Does the IP attack low-and-slow? How long should its ban last? | HDBSCAN + score; Random Survival Forest (in progress) | time |
+| `grouping/` | Is the IP's /24 (or ASN) unusual? Is it part of a username campaign? | Isolation Forest + campaign graph | group |
+| `indivModel/` | Will a banned IP come back within 7 days after its ban expires? | LightGBM + SHAP | individual |
 
-| Path | What it does |
-|---|---|
-| `merge_dbs.py` | Merges the CrowdSieve exports into one database || 
-| [`timeModels/`](timeModels/) | Models based on *when* IPs act: low-and-slow detection, ban duration |
 
-## 3. Output contract
+## 3. Run
 
-Every model writes a JSON array with one object per IP checked, including the IPs it does not flag:
+From the repository root:
+
+| Model | Command | Output |
+|---|---|---|
+| time fingerprints | `python -m nodes.MLmodels.timeModels.fingerprints.run` | `data/time_fingerprints.json` |
+| grouping | `python nodes/MLmodels/grouping/run_grouping.py` | `data/ml/grouping/grouping_output.json` |
+| LightGBM: train | `python train.py` (from `indivModel/`) | `crowdsieve_model/` (model, metrics, dataset) |
+| LightGBM: predict | `python LightGBM.py --input <episodes.json>` (from `indivModel/`) | JSON printed to the terminal |
+
+
+## 4. Output contract
+
+Every model outputs a JSON array with one object per IP checked, including the IPs it does not flag:
 
 | Field | Meaning |
 |---|---|
