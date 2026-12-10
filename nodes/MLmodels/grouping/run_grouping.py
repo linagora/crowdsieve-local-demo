@@ -1,6 +1,9 @@
 """Run the Grouping model on a CrowdSieve database and write its JSON output (one object per IP).
-By default all the alerts of data/merged.db (made by merge_dbs.py) are used. --since, --until and
---days select a time range (the data is fixed: --days counts back from the last alert, not from now).
+By default all the alerts of data/merged.db (made by merge_dbs.py) are used.
+--since, --until and --days select a time range (the data is fixed: --days counts back from the last alert, not from now).
+
+Entry point for the pipeline (same arguments as the other models):
+    run(db_path, since, until, days) -> list of dicts
 
 Usage (from the repository root, venv activated):
     python nodes/MLmodels/grouping/run_grouping.py
@@ -18,6 +21,12 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))  # allow `python nodes/MLmodels/grouping/run_grouping.py`
 
 from nodes.MLmodels.grouping.model_grouping import build  # noqa: E402
+
+
+def run(db_path, since: str | None = None, until: str | None = None, days: float | None = None,
+        use_asn: bool = True, use_graph: bool = True) -> list[dict]:
+    """One JSON-ready dict per IP. since / until / days select the alerts used; default: all."""
+    return build(db_path, until, use_asn, use_graph, since, days)[0] # build() returns (outputs, stats), we only want the outputs here
 
 
 def main() -> None:

@@ -14,10 +14,7 @@ Output: one JSON object per IP of the batch, flagged or not (shared format of th
                the decision step can refuse a new ban based on carried activity alone.
 
 
-Usage (from the repository root):
-    from nodes.MLmodels.grouping.model_grouping import run
-    outputs = run("data/merged.db")          # list of dicts, one per IP
-    outputs = run("data/merged.db", days=30) # only the last 30 days of the data
+Usage: the entry point is run() in run_grouping.py.
 """
 
 import math
@@ -197,13 +194,6 @@ def _summary(ip_row: dict, subnet: dict | None, asn: dict | None, campaign: dict
     elif pd.notna(ip_row["last_ban_end"]) and ip_row["real_alerts_since_last_ban"] == 0:
         text += " No new alert from the IP since its last ban ended."
     return text
-
-
-def run(db_path, until: str | None = None, use_asn: bool = True, use_graph: bool = True,
-        since: str | None = None, days: float | None = None) -> list[dict]:
-    """Score the /24s (and ASNs), find the campaigns, and return one JSON-ready dict per IP.
-    since / until / days select the alerts used (see preprocessing_grouping.load); default: all."""
-    return build(db_path, until, use_asn, use_graph, since, days)[0]
 
 
 def build(db_path, until, use_asn, use_graph, since=None, days=None) -> tuple[list[dict], dict]:
