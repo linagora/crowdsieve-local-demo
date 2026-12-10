@@ -27,6 +27,8 @@ From the repository root:
 | Model | Command | Output |
 |---|---|---|
 | time fingerprints | `python -m nodes.MLmodels.timeModels.fingerprints.run` | `data/time_fingerprints.json` |
+| ban duration: train | `python -m nodes.MLmodels.timeModels.survival.train` | `data/survival_rsf.joblib` |
+| ban duration: predict | `python -m nodes.MLmodels.timeModels.survival.run` | `data/ban_duration.json` |
 | grouping | `python nodes/MLmodels/grouping/run_grouping.py` | `data/ml/grouping/grouping_output.json` |
 | LightGBM: train | `python train.py` (from `indivModel/`) | `crowdsieve_model/` (model, metrics, dataset) |
 | LightGBM: predict | `python LightGBM.py --input <episodes.json>` (from `indivModel/`) | JSON printed to the terminal |
