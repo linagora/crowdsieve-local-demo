@@ -135,19 +135,23 @@ def review(ip: str, client: OpenAI, model: str, survival: dict | None, opinions:
     return validate(c, answer)
 
 
+def connect() -> tuple[OpenAI, str]:
+    """The LLM client and model name, from .env."""
+    config = {name: os.getenv(name) for name in ("QWEN_API_KEY", "QWEN_BASE_URL", "QWEN_MODEL")}
+    if not all(config.values()):
+        raise SystemExit(f"Missing in {ROOT / '.env'}: {[n for n, v in config.items() if not v]}")
+    return OpenAI(api_key=config["QWEN_API_KEY"], base_url=config["QWEN_BASE_URL"], timeout=60.0), config["QWEN_MODEL"]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ip", required=True, help="the banned IP whose duration to review")
     args = parser.parse_args()
 
-    config = {name: os.getenv(name) for name in ("QWEN_API_KEY", "QWEN_BASE_URL", "QWEN_MODEL")}
-    if not all(config.values()):
-        raise SystemExit(f"Missing in {ROOT / '.env'}: {[n for n, v in config.items() if not v]}")
-    client = OpenAI(api_key=config["QWEN_API_KEY"], base_url=config["QWEN_BASE_URL"], timeout=60.0)
-
+    client, model = connect()
     survival = load_survival(SURVIVAL_FILE).get(args.ip)
     opinions = load_aggregated(AGGREGATION_FILE).get(args.ip)
-    print(json.dumps(review(args.ip, client, config["QWEN_MODEL"], survival, opinions), indent=2))
+    print(json.dumps(review(args.ip, client, model, survival, opinions), indent=2))
 
 
 if __name__ == "__main__":

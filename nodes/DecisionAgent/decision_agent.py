@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 from openai import APIConnectionError, AuthenticationError, APIStatusError
 from pathlib import Path
 
-load_dotenv("../../.env")
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")  
 API_KEY = os.getenv("QWEN_API_KEY")
 BASE_URL = os.getenv("QWEN_BASE_URL")
 MODEL = os.getenv("QWEN_MODEL")
@@ -132,6 +132,24 @@ def analyser_json(chemin_json):
     )
 
     return response.choices[0].message.content
+
+
+def decide(data: dict) -> list[dict]:
+    """One call for a batch: data = {"models": ..., "ips": [...]}, as in aggregated.json.
+    Returns only valid decisions about the IPs asked; an IP without one is not banned."""
+    response = client.chat.completions.create(
+        model=MODEL,
+        messages=[{"role": "system", "content": PROMPT},
+                  {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
+        temperature=0
+    )
+    text = (response.choices[0].message.content or "").strip().removeprefix("```json").strip("`")
+    try:
+        answer = json.loads(text)["decisions"]
+    except (json.JSONDecodeError, TypeError, KeyError):
+        return []
+    asked = {item["ip"] for item in data["ips"]}
+    return [d for d in answer if isinstance(d, dict) and d.get("ip") in asked and type(d.get("ban")) is bool]
 
 
 if __name__ == "__main__":
