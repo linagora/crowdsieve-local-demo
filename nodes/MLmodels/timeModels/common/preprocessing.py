@@ -36,9 +36,12 @@ def load_alerts(db_path: Path) -> pd.DataFrame:
     return a.dropna(subset=["ip", "t"])[["ip", "machine_id", "scenario", "banned", "t"]]
 
 
-def load_banned_ips(db_path: Path) -> set:
+def load_banned_ips(db_path: Path, until: pd.Timestamp | None = None) -> set:
+    """IPs with a ban decision (only the decisions made before `until`, if given)."""
     with read_only(db_path) as con:
-        d = pd.read_sql_query("SELECT value FROM decisions WHERE lower(scope) = 'ip'", con)
+        d = pd.read_sql_query("SELECT value, created_at FROM decisions WHERE lower(scope) = 'ip'", con)
+    if until is not None:
+        d = d[pd.to_datetime(d.created_at, utc=True, errors="coerce", format="mixed") < until]
     return set(d.value.map(to_ip).dropna())
 
 

@@ -13,7 +13,7 @@ than 5 minutes apart are one visit (`common/episodes.py`).
 From the repository root, after `merge_dbs.py` (see [`../README.md`](../README.md)):
 
 ```bash
-python -m nodes.MLmodels.timeModels.fingerprints.run    # -> data/time_fingerprints.json
+python -m nodes.MLmodels.timeModels.fingerprints.run_time  # -> data/ml/time/time_output.json
 python -m nodes.MLmodels.timeModels.survival.train      # -> data/survival_rsf.joblib (~5 min, ~3 GB RAM)
 python -m nodes.MLmodels.timeModels.survival.run        # -> data/ban_duration.json
 ```
@@ -26,7 +26,7 @@ python -m nodes.MLmodels.timeModels.survival.run        # -> data/ban_duration.j
 
 ```
 common/          shared by both models: load data, build visits, write JSON
-fingerprints/    model 1: config, features, clustering, report (JSON records), run
+fingerprints/    model 1: config, features, clustering, report (JSON records), run_time
 survival/        model 2: config, dataset, model, ban_policy, evaluate, report, train, run
 ```
 
