@@ -4,8 +4,9 @@ A separate process keeps the models' memory and errors out of the web server, an
 swapped for the final main (WEB_PIPELINE_CMD) without changing the web code. The run writes its result
 files, which the pages read as usual. The state is kept in memory: it is lost if the server restarts.
 
-Progress: only the lines of the log that match a known pattern of main_min.py / ban.py (counts) are
-shown. Anything else (e.g. an error, which may hold data values) stays in the log file.
+Progress: only the lines of the log that match a known pattern of main_min.py / ban.py are used, and
+the agents' per-IP lines are only counted. Anything else (e.g. an error, which may hold data values)
+stays in the log file.
 """
 
 import os
@@ -26,18 +27,25 @@ _process: subprocess.Popen | None = None
 _log_path: Path | None = None
 _stop_requested = False
 
-# (kind, pattern): the last line of each kind is shown, in the order the kinds first appear
-PROGRESS_PATTERNS = [
-    ("model", re.compile(r"^(grouping|indiv|time)\s+\d+ IPs,\s+\d+ flagged$")),
-    ("aggregated", re.compile(r"^Aggregated: \d+ IPs; flagged by k models: [\d:, ]*$")),
-    ("new", re.compile(r"^(New alerts since [\d\-T:.Z+ ]+: \d+, from \d+ IPs|No last run: every flagged IP is judged)$")),
-    ("to_judge", re.compile(r"^IPs to judge: \d+$")),
-    ("decision", re.compile(r"^decision agent: \d+/\d+ IPs$")),
-    ("survival", re.compile(r"^survival: \d+/\d+ banned IPs have a recommended duration$")),
-    ("review", re.compile(r"^review agent: \d+/\d+$")),
-    ("decisions", re.compile(r"^Decisions: \d+ of \d+ IPs, banned: \d+")),
-    ("saved", re.compile(r"^Last run saved")),
+# Lines of main_min.py shown as they are (the last one of each key), in the order they first appear
+PROGRESS_LINES = [
+    re.compile(r"^(?P<key>grouping|indiv|time|aggregation)\s+ran in [\d.]+ s$"),
+    re.compile(r"^(?P<key>grouping|indiv|time)\s+\d+ IPs,\s+\d+ flagged$"),
+    re.compile(r"^(?P<key>Aggregated): \d+ IPs; flagged by k models: [\d:, ]*$"),
+    re.compile(r"^(?P<key>New alerts since) [\d\-T:.Z+ ]+: \d+, from \d+ IPs$"),
+    re.compile(r"^(?P<key>No last run): every flagged IP is judged$"),
+    re.compile(r"^(?P<key>IPs to judge): \d+$"),
+    re.compile(r"^(?P<key>Decisions): \d+ of \d+ IPs, banned: \d+"),  # " -> <path>" is cut off
+    re.compile(r"^(?P<key>Last run saved)"),                             # " to <path>" is cut off
+    re.compile(r"^(?P<key>Total): [\d.]+ s$"),
 ]
+# Steps of system/ban.py: a header, then one line per IP ("[ 12.3 s] #k/n ..."), counted, never shown
+STEP_HEADER = re.compile(r"^(?P<step>Decision agent|Survival model|Review agent): (?P<n>\d+) (banned )?IPs")
+STEP_LINE = re.compile(r"^\[\s*(?P<s>[\d.]+) s\]\s+(?P<rest>.+)$")
+DECIDED = re.compile(r"^#\d+/\d+ (?P<answer>BAN|no ban)\s+\(confidence [^)]*\)$")
+NO_ANSWER = re.compile(r"^#\d+/\d+ no valid answer: not banned$")
+SURVIVAL = re.compile(r"^(?P<k>\d+)/(?P<n>\d+) have a recommended duration$")
+REVIEWED = re.compile(r"^#\d+/\d+ survival \S+ h -> ban \d+ h(?P<kept> \(not reviewed: survival kept\))?$")
 
 
 def _now() -> str:
@@ -50,20 +58,62 @@ def command(days: int) -> list[str]:
     return [part.format(**values) for part in shlex.split(config.PIPELINE_CMD)]
 
 
+def _step_text(step: str, c: dict) -> str:
+    """One line per agent step, from the counts of its per-IP lines."""
+    took = f" ({c['s']:.0f} s)" if c["s"] is not None else ""
+    if step == "Decision agent":
+        done = c["ban"] + c["no_ban"] + c["no_answer"]
+        return (f"Decision agent: {done}/{c['n']} IPs answered (ban {c['ban']}, no ban {c['no_ban']}, "
+                f"no valid answer {c['no_answer']}){took}")
+    if step == "Survival model":
+        if c["k"] is None:
+            return f"Survival model: {c['n']} banned IPs..."
+        return f"Survival model: {c['k']}/{c['n']} banned IPs have a recommended duration{took}"
+    return f"Review agent: {c['done']}/{c['n']} IPs (not reviewed, survival kept: {c['kept']}){took}"
+
+
 def progress(log_path: Path | None) -> list[str]:
-    """Known progress lines of a run's log (see PROGRESS_PATTERNS)."""
+    """Progress of a run, from the known lines of its log (see PROGRESS_LINES and STEP_*)."""
     if log_path is None or not log_path.exists():
         return []
-    shown: dict[str, str] = {}
+    shown: dict[str, str] = {}  # key -> line; keeps the order in which the keys first appear
+    steps: dict[str, dict] = {}
+    step = None
     with open(log_path, encoding="utf-8", errors="replace") as log:
         for raw in log:
             line = raw.strip()
-            for kind, pattern in PROGRESS_PATTERNS:
-                if pattern.match(line):
-                    key = line.split()[0] if kind == "model" else kind  # one line per model
-                    # no file path on screen
-                    shown[key] = "Last run saved" if kind == "saved" else line.split(" -> ")[0]
+            if m := STEP_HEADER.match(line):
+                step = m["step"]
+                steps[step] = {"n": int(m["n"]), "s": None, "ban": 0, "no_ban": 0, "no_answer": 0,
+                               "k": None, "done": 0, "kept": 0}
+                shown[step] = ""
+                continue
+            if step and (m := STEP_LINE.match(line)):
+                c, rest = steps[step], m["rest"]
+                if step == "Decision agent" and (d := DECIDED.match(rest)):
+                    c["ban" if d["answer"] == "BAN" else "no_ban"] += 1
+                elif step == "Decision agent" and NO_ANSWER.match(rest):
+                    c["no_answer"] += 1
+                elif step == "Survival model" and (d := SURVIVAL.match(rest)):
+                    c["k"] = int(d["k"])
+                elif step == "Review agent" and (d := REVIEWED.match(rest)):
+                    c["done"] += 1
+                    c["kept"] += bool(d["kept"])
+                else:
+                    continue
+                c["s"] = float(m["s"])
+                continue
+            for pattern in PROGRESS_LINES:
+                if m := pattern.match(line):
+                    key = m["key"]
+                    if key not in ("Decisions", "Last run saved"):
+                        shown[key + ("" if "ran in" in line else " count")] = line
+                    else:
+                        shown[key] = line.split(" -> ")[0] if key == "Decisions" else key
+                    step = None
                     break
+    for name, c in steps.items():
+        shown[name] = _step_text(name, c)
     return list(shown.values())
 
 
