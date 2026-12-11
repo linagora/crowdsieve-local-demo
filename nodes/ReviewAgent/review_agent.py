@@ -18,7 +18,7 @@ load_dotenv(ROOT / ".env")
 BAN_OPTIONS_H = [4, 6, 8, 12, 18, 24, 36, 48, 72, 120, 168]  
 DEFAULT_BAN_H = 4
 SURVIVAL_FILE = ROOT / "data" / "ban_duration.json"      
-AGGREGATION_FILE = ROOT / "data" / "aggregation.json"   #name to confirm
+AGGREGATION_FILE = ROOT / "data" / "ml" / "main" / "aggregated.json"  # written by system/main_min.py
 
 PROMPT = f"""
 You are an IP ban duration reviewer.
@@ -29,12 +29,13 @@ INPUT:
 - recommended_ban_hours: the duration proposed by a survival model (Random Survival Forest).
 - survival_model: its explanation. The model predicts when the IP will come back after its last
   visit; the longer the IP is likely to keep coming back, the longer the proposed ban.
-- other_models: what the other models found about the IP, each with a flag, a summary and evidence.
+- other_models.results: what the other models found about the IP, each with a flag, a summary and evidence.
+- other_models.models_not_checked: the models that did not evaluate the IP.
 
 IMPORTANT - UNDERSTANDING FLAGS:
 - flag=true: the model detected the specific pattern it was designed to identify.
 - flag=false: it did not detect that pattern. It does NOT mean the IP is harmless.
-- A model missing from other_models did not evaluate the IP. It is NOT equivalent to flag=false.
+- A model in models_not_checked did not evaluate the IP. It is NOT equivalent to flag=false.
 
 MODELS:
 - grouping: flag=true means the IP's /24 subnet is unusual. It does not prove the IP itself is malicious.
@@ -74,20 +75,27 @@ SCHEMA = {
 }
 
 
-def load_by_ip(path: Path) -> dict:
-    """A JSON file of per-IP objects (a list, or a dict keyed by IP) as {ip: object}; empty if missing."""
+def load_survival(path: Path) -> dict:
+    """The survival model's output (a list of per-IP records) as {ip: record}; empty if missing."""
     if not path.exists():
         return {}
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return data if isinstance(data, dict) else {r["ip"]: r for r in data}
+    return {r["ip"]: r for r in json.loads(path.read_text(encoding="utf-8"))}
+
+
+def load_aggregated(path: Path) -> dict:
+    """The aggregator's output ({"models": ..., "ips": [...]}) as {ip: entry}; empty if missing."""
+    if not path.exists():
+        return {}
+    return {entry["ip"]: entry for entry in json.loads(path.read_text(encoding="utf-8"))["ips"]}
 
 
 def case(ip: str, survival: dict | None, opinions: dict | None) -> dict:
-    """What the LLM sees about the IP. opinions: the aggregator's entry for it, passed as is."""
+    """What the LLM sees about the IP. opinions: the aggregator's entry for it."""
     return {"ip": ip,
             "recommended_ban_hours": survival["evidence"]["recommended_ban_hours"] if survival else DEFAULT_BAN_H,
             "survival_model": survival["summary"] if survival else "No prediction for this IP.",
-            "other_models": opinions or "No opinion from the other models."}
+            "other_models": ({"results": opinions["results"], "models_not_checked": opinions["models_not_checked"]}
+                             if opinions else "No opinion from the other models.")}
 
 
 def ask(client: OpenAI, model: str, c: dict) -> dict | None:
@@ -137,8 +145,8 @@ def main() -> None:
         raise SystemExit(f"Missing in {ROOT / '.env'}: {[n for n, v in config.items() if not v]}")
     client = OpenAI(api_key=config["QWEN_API_KEY"], base_url=config["QWEN_BASE_URL"], timeout=60.0)
 
-    survival = load_by_ip(SURVIVAL_FILE).get(args.ip)
-    opinions = load_by_ip(AGGREGATION_FILE).get(args.ip)
+    survival = load_survival(SURVIVAL_FILE).get(args.ip)
+    opinions = load_aggregated(AGGREGATION_FILE).get(args.ip)
     print(json.dumps(review(args.ip, client, config["QWEN_MODEL"], survival, opinions), indent=2))
 
 
