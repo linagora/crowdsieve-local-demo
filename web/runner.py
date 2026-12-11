@@ -34,6 +34,7 @@ PROGRESS_LINES = [
     re.compile(r"^(?P<key>Aggregated): \d+ IPs; flagged by k models: [\d:, ]*$"),
     re.compile(r"^(?P<key>New alerts since) [\d\-T:.Z+ ]+: \d+, from \d+ IPs$"),
     re.compile(r"^(?P<key>No last run): every flagged IP is judged$"),
+    re.compile(r"^(?P<key>Nothing new): models and agents not run$"),
     re.compile(r"^(?P<key>IPs to judge): \d+$"),
     re.compile(r"^(?P<key>Decisions): \d+ of \d+ IPs, banned: \d+"),  # " -> <path>" is cut off
     re.compile(r"^(?P<key>Last run saved)"),                             # " to <path>" is cut off

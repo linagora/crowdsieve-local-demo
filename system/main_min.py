@@ -93,6 +93,23 @@ def main() -> None:
     if received.empty:
         sys.exit("No alert in the database before until")
 
+    # 0. IPs with a new alert since the last run. Checked before the models: they only need the
+    # reception times, so a run with nothing new stops here instead of running the models for nothing.
+    new_ips = None
+    if new_since:
+        # the saved time is the last alert already seen: strictly after it; --new-since: at or after
+        new = received[received.received > _utc(new_since)] if not args.new_since \
+            else received[received.received >= _utc(new_since)]
+        new_ips = {ip for ip in new.ip.map(normalize_ip) if ip}
+        print(f"New alerts since {new_since}: {len(new)}, from {len(new_ips)} IPs", flush=True)
+        if not new_ips:
+            # last_run.json is left as it is: nothing after it was processed
+            print("Nothing new: models and agents not run")
+            print(f"Total: {time.perf_counter() - start:.1f} s")
+            return
+    else:
+        print("No last run: every flagged IP is judged", flush=True)
+
     # 1. models: same database and time range for each
     period = (args.db, args.since, args.until, args.days)
     outputs = {}
@@ -123,15 +140,8 @@ def main() -> None:
     # 4. IPs to judge: flagged by at least one model, with a new alert since the last run.
     # The models were run on all the IPs of the range (they compare them); only these go to the agent.
     to_decide = [item for item in ips if item["n_flags"] >= 1]
-    if new_since:
-        # the saved time is the last alert already seen: strictly after it; --new-since: at or after
-        new = received[received.received > _utc(new_since)] if not args.new_since \
-            else received[received.received >= _utc(new_since)]
-        new_ips = {ip for ip in new.ip.map(normalize_ip) if ip}
+    if new_ips is not None:
         to_decide = [item for item in to_decide if item["ip"] in new_ips]
-        print(f"New alerts since {new_since}: {len(new)}, from {len(new_ips)} IPs")
-    else:
-        print("No last run: every flagged IP is judged")
     print(f"IPs to judge: {len(to_decide)}")
 
     # 5. agents: ban or not (decision agent) -> how long (survival model) -> final duration (review agent)
