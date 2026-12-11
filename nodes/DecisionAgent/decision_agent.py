@@ -137,13 +137,13 @@ def analyser_json(chemin_json):
 def decide(data: dict) -> list[dict]:
     """One call for a batch: data = {"models": ..., "ips": [...]}, as in aggregated.json.
     Returns only valid decisions about the IPs asked; an IP without one is not banned."""
-    response = client.chat.completions.create(
+    response = client.with_options(timeout=180.0).chat.completions.create(  # a batch takes longer than 30 s
         model=MODEL,
         messages=[{"role": "system", "content": PROMPT},
                   {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
         temperature=0
     )
-    text = (response.choices[0].message.content or "").strip().removeprefix("```json").strip("`")
+    text =(response.choices[0].message.content or "").strip().removeprefix("```json").strip("`")
     try:
         answer = json.loads(text)["decisions"]
     except (json.JSONDecodeError, TypeError, KeyError):
