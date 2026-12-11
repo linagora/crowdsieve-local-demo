@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}{{ d.ip }}{% endblock %}
+{% block content %}
+<p><a href="/">&larr; All decisions</a></p>
+<h1>{{ d.ip }} <span class="badge {{ d.status }}">{{ d.status | replace("_", " ") }}</span></h1>
+
+<section class="card">
+  <h2>Proposal</h2>
+  {% if d.proposal %}
+  <p class="proposal">
+    <strong>{{ d.proposal.type }}</strong> {{ d.proposal.scope }} {{ d.proposal.value }}
+    for <strong>{{ d.proposal.duration }}</strong>
+    {% if d.decision and d.decision.confidence is not none %}
+    <span class="muted">(confidence {{ "%.2f" | format(d.decision.confidence) }})</span>
+    {% endif %}
+  </p>
+  {% elif d.status == "no_ban" %}
+  <p>The agent does not propose a ban.</p>
+  {% else %}
+  <p class="muted">Not judged by the agent yet: only the models' results are available.</p>
+  {% endif %}
+
+  {% if d.decision and d.decision.reason %}
+  <h3>Decision agent</h3>
+  <p>{{ d.decision.reason }}</p>
+  {% if d.decision.already_banned %}<p class="muted">Already banned.</p>{% endif %}
+  {% endif %}
+
+  {% if d.duration %}
+  <h3>Ban duration</h3>
+  <p>
+    {{ d.duration.hours }} h
+    <span class="muted">(from the {{ d.duration.source }}{% if d.duration.recommended_hours is not none %};
+      survival model proposed {{ d.duration.recommended_hours }} h{% endif %})</span>
+  </p>
+  {% if d.duration.review_reason %}<p>{{ d.duration.review_reason }}</p>{% endif %}
+  {% endif %}
+</section>
+
+<h2>Models</h2>
+<section class="model-cards">
+  {% for name, res in d.models.items() %}
+  <div class="card model {% if res and res.flag %}flagged{% endif %}">
+    <h3>{{ name }}
+      {% if res is none %}<span class="badge not_judged">not checked</span>
+      {% elif res.flag %}<span class="badge ban">flag</span>
+      {% else %}<span class="badge no_ban">no flag</span>{% endif %}
+    </h3>
+    {% if notes[name] %}<p class="muted small">{{ notes[name].flag_meaning }}</p>{% endif %}
+    {% if res is none %}
+    <p class="muted">This model did not look at this IP (not the same as "no flag").</p>
+    {% else %}
+    <p>{{ res.summary }}</p>
+    {% if res.data_period %}<p class="muted small">Data: {{ res.data_period.from }} &rarr; {{ res.data_period.to }}</p>{% endif %}
+    {% if res.evidence %}
+    <details><summary>Evidence</summary><pre>{{ res.evidence | pretty }}</pre></details>
+    {% endif %}
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+
+{% if preview %}
+<section class="card">
+  <h2>Send to CrowdSieve</h2>
+  <p class="muted small">POST {{ preview.target }}</p>
+  <pre>{{ preview.request.model_dump() | pretty }}</pre>
+  <form method="post" action="/ips/{{ d.ip }}/ban">
+    <button type="submit" {% if not ban_enabled %}disabled title="Disabled in the demo (WEB_ENABLE_BAN)"{% endif %}>
+      Approve and send the ban
+    </button>
+    {% if not ban_enabled %}<span class="muted small">Disabled in the demo: the local CrowdSieve has no CrowdSec server.</span>{% endif %}
+  </form>
+  {% if ban_result %}<p class="result {{ 'ok' if ban_result.sent else 'ko' }}">{{ ban_result.message }}</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

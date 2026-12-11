@@ -1,0 +1,65 @@
+/* Plain CSS, no external resource: the page works offline. */
+:root {
+  --bg: #f6f7f9; --surface: #fff; --text: #1d2330; --muted: #677085; --line: #dfe3ea;
+  --accent: #2f5bd3; --ban: #b3261e; --ban-bg: #fbe9e7; --ok: #1e6b3a; --ok-bg: #e6f4ea;
+  --idle-bg: #eceff3;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px; }
+h1 { font-size: 24px; margin: 8px 0 4px; }
+h2 { font-size: 18px; margin: 24px 0 8px; }
+h3 { font-size: 15px; margin: 12px 0 4px; }
+pre { background: var(--bg); padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+
+.top { display: flex; justify-content: space-between; align-items: center; padding: 12px 24px;
+       background: var(--surface); border-bottom: 1px solid var(--line); }
+.top .brand { font-weight: 600; color: var(--text); }
+.top nav a { margin-left: 16px; }
+
+.run { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+.run label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); }
+.run button.secondary { background: var(--surface); color: var(--ban); border-color: var(--ban); }
+.run .progress { flex-basis: 100%; margin: 0; padding-left: 18px; color: var(--muted);
+                 font-family: ui-monospace, Consolas, monospace; }
+.run .progress:empty { display: none; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 16px 0; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+.tile .value { display: block; font-size: 26px; font-weight: 600; }
+.tile .label { color: var(--muted); font-size: 13px; }
+.tile.accent .value { color: var(--ban); }
+
+.models { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.model-note { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; font-size: 13px; }
+.model-note p { margin: 4px 0 0; }
+
+.filters { display: flex; gap: 12px; align-items: end; margin: 20px 0 8px; flex-wrap: wrap; }
+.filters label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); }
+select, button { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+button { background: var(--accent); color: #fff; border-color: var(--accent); cursor: pointer; }
+button[disabled] { background: var(--idle-bg); color: var(--muted); border-color: var(--line); cursor: not-allowed; }
+
+table.list { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+table.list th, table.list td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+table.list th { font-size: 13px; color: var(--muted); font-weight: 600; }
+table.list tr:hover td { background: var(--bg); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; vertical-align: middle; }
+.badge.ban { background: var(--ban-bg); color: var(--ban); }
+.badge.no_ban { background: var(--ok-bg); color: var(--ok); }
+.badge.not_judged { background: var(--idle-bg); color: var(--muted); }
+.chip { display: inline-block; padding: 0 6px; margin-right: 4px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; margin: 12px 0; }
+.proposal { font-size: 17px; }
+.model-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.model-cards .card { margin: 0; }
+.card.model.flagged { border-left: 4px solid var(--ban); }
+.result.ok { color: var(--ok); }
+.result.ko { color: var(--ban); }
+.pager { display: flex; gap: 16px; justify-content: center; margin: 16px 0; }

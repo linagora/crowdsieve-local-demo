@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Ban proposals</h1>
+<p class="muted">
+  {% if run.processed_until %}Data up to {{ run.processed_until }}.{% endif %}
+  {% if not run.files.decisions %}No decision file yet: showing the IPs flagged by the models.{% endif %}
+</p>
+
+<form id="run-form" class="run card">
+  <label>Data to analyse
+    <select name="days">
+      {% for d in days_options %}
+      <option value="{{ d }}" {% if d == (pipeline.days or default_days) %}selected{% endif %}>last {{ d }} day{{ "s" if d > 1 }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit" id="run-start" {% if pipeline.state == "running" %}disabled{% endif %}>Run the pipeline</button>
+  <button type="button" id="run-stop" class="secondary" {% if pipeline.state != "running" %}hidden{% endif %}>Stop</button>
+  <span id="run-status" class="muted small" data-state="{{ pipeline.state }}">
+    {% if pipeline.state == "running" %}Running since {{ pipeline.started_at }} (last {{ pipeline.days }} days)...
+    {% elif pipeline.state == "done" %}Last run: done at {{ pipeline.finished_at }} (last {{ pipeline.days }} days).
+    {% elif pipeline.state == "failed" %}Last run failed (exit code {{ pipeline.exit_code }}). {{ pipeline.message or "" }}
+    {% elif pipeline.state == "stopped" %}Last run stopped at {{ pipeline.finished_at }}. {{ pipeline.message or "" }}
+    {% else %}The models take a few minutes on real data, the agents longer.{% endif %}
+  </span>
+  <ul id="run-progress" class="progress small">
+    {% for line in pipeline.progress %}<li>{{ line }}</li>{% endfor %}
+  </ul>
+</form>
+
+<section class="tiles">
+  <div class="tile"><span class="value">{{ run.counts.ips_aggregated }}</span><span class="label">IPs analysed</span></div>
+  <div class="tile"><span class="value">{{ run.counts.ips_flagged }}</span><span class="label">flagged by a model</span></div>
+  <div class="tile"><span class="value">{{ run.counts.judged }}</span><span class="label">judged by the agent</span></div>
+  <div class="tile accent"><span class="value">{{ run.counts.ban }}</span><span class="label">bans proposed</span></div>
+</section>
+
+<section class="models">
+  {% for name, note in run.models.items() %}
+  <div class="model-note">
+    <strong>{{ name }}</strong> <span class="muted">{{ note.ips_flagged }} / {{ note.ips_checked }} flagged</span>
+    <p>{{ note.flag_meaning }}</p>
+  </div>
+  {% endfor %}
+</section>
+
+<form class="filters" method="get" action="/">
+  <label>Status
+    <select name="status">
+      <option value="">all</option>
+      {% for s in ["ban", "no_ban", "not_judged"] %}
+      <option value="{{ s }}" {% if s == status %}selected{% endif %}>{{ s }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Flagged by
+    <select name="model">
+      <option value="">any model</option>
+      {% for name in run.models %}
+      <option value="{{ name }}" {% if name == model %}selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit">Filter</button>
+  <span class="muted">{{ total }} IPs</span>
+</form>
+
+<table class="list">
+  <thead>
+    <tr><th>IP</th><th>Proposal</th><th>Duration</th><th class="num">Confidence</th><th>Flagged by</th></tr>
+  </thead>
+  <tbody>
+    {% for s in items %}
+    <tr>
+      <td><a href="/ips/{{ s.ip }}">{{ s.ip }}</a></td>
+      <td><span class="badge {{ s.status }}">{{ s.status | replace("_", " ") }}</span></td>
+      <td>{{ s.duration or "" }}</td>
+      <td class="num">{{ "%.2f" | format(s.confidence) if s.confidence is not none else "" }}</td>
+      <td>{% for m in s.flagged_by %}<span class="chip">{{ m }}</span>{% endfor %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">No IP to show.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+{% if pages > 1 %}
+<nav class="pager">
+  {% if page > 1 %}<a href="?status={{ status }}&model={{ model }}&page={{ page - 1 }}">Previous</a>{% endif %}
+  <span>Page {{ page }} / {{ pages }}</span>
+  {% if page < pages %}<a href="?status={{ status }}&model={{ model }}&page={{ page + 1 }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}
