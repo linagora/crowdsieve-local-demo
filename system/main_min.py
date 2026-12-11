@@ -23,6 +23,7 @@ import argparse
 import json
 import sqlite3
 import sys
+import time
 from collections import Counter
 from contextlib import closing
 from pathlib import Path
@@ -86,6 +87,7 @@ def main() -> None:
     args = parser.parse_args()
 
     # Alerts that are new since the last run (or since --new-since)
+    start = time.perf_counter()
     new_since = args.new_since or read_last_run(args.state)
     received = received_alerts(args.db, args.until)
     if received.empty:
@@ -93,15 +95,17 @@ def main() -> None:
 
     # 1. models: same database and time range for each
     period = (args.db, args.since, args.until, args.days)
-    outputs = {
-        "grouping": run_grouping(*period),
-        "indiv": run_indiv(*period),
-        "time": run_time(*period),
-    }
+    outputs = {}
+    for name, run in (("grouping", run_grouping), ("indiv", run_indiv), ("time", run_time)):
+        t0 = time.perf_counter()
+        outputs[name] = run(*period)
+        print(f"{name:10} ran in {time.perf_counter() - t0:.1f} s", flush=True)
 
     # 2. aggregation: one object per IP
+    t0 = time.perf_counter()
     notes = model_notes(outputs, args.until)
     ips = aggregate(outputs)
+    print(f"{'aggregation':10} ran in {time.perf_counter() - t0:.1f} s", flush=True)
 
     # 3. output (real IPs: file only)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -149,6 +153,7 @@ def main() -> None:
         processed_until = received.received.max()
         save_last_run(args.state, processed_until)
         print(f"Last run saved to {args.state}")
+    print(f"Total: {time.perf_counter() - start:.1f} s")
 
 
 if __name__ == "__main__":
