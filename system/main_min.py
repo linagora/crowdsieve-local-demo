@@ -5,8 +5,10 @@ Before (from the repository root, venv activated):
        -> data/merged.db and data/merged_coverage.csv (the time model reads it next to the db)
   2. PYTHONPATH=nodes/MLmodels python nodes/MLmodels/indivModel/train.py --data-dir data --outdir data/ml/indiv_model
        -> the trained indiv model (only when it must be trained again)
-  3. python system/main_min.py --days 30
-       -> data/ml/main/aggregated.json (real IPs: never commit it, never paste it)
+  3. python -m nodes.MLmodels.timeModels.survival.train
+       -> data/survival_rsf.joblib (only when it must be trained again)
+  5. python system/main_min.py --days 30
+       -> data/ml/main/aggregated.json and decisions.json (real IPs: never commit them, never paste them)
 
 IPs to judge: the IPs flagged by at least one model that have a new alert since the last run. The end
 of the data of each run is saved in data/ml/main/last_run.json and read by the next run (first run:
@@ -128,23 +130,14 @@ def main() -> None:
         print("No last run: every flagged IP is judged")
     print(f"IPs to judge: {len(to_decide)}")
 
-    # 5. decision agent (names and arguments are placeholders)
-    # The model notes (what each flag means, scope) go once in the system prompt, not with every IP.
-    # decide() takes a list of IP objects and returns a list of decisions (each with its "ip").
-    #
-    # from nodes.DecisionAgent.agent import decide       # placeholder
-    #
-    # system_prompt = json.dumps(notes, ensure_ascii=False)
-    # decisions = []
-    # for item in to_decide:                              # one IP per call: a list of 1
-    #     decisions.extend(decide([item], system_prompt))
-    # # or a few IPs per call, to make fewer calls:
-    # # for i in range(0, len(to_decide), 20):
-    # #     decisions.extend(decide(to_decide[i:i + 20], system_prompt))
-    #
-    # (args.out / "decisions.json").write_text(json.dumps(decisions, ensure_ascii=False, indent=1),
-    #                                          encoding="utf-8")
-    # print(f"IPs sent to the agent: {len(to_decide)}, decisions: {len(decisions)}")
+    # 5. agents: ban or not (decision agent) -> how long (survival model) -> final duration (review agent)
+    if to_decide:
+        from system.ban import judge  # imported here: the agents need .env, the models above do not
+        decisions = judge(period, to_decide, notes)
+        (args.out / "decisions.json").write_text(json.dumps(decisions, ensure_ascii=False, indent=1),
+                                                 encoding="utf-8")
+        print(f"Decisions: {len(decisions)} of {len(to_decide)} IPs, "
+              f"banned: {sum(d['ban'] for d in decisions)} -> {args.out / 'decisions.json'}")
 
     # Until the agent exists: what it would get first
     if args.show_first and to_decide:
