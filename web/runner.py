@@ -34,18 +34,22 @@ PROGRESS_LINES = [
     re.compile(r"^(?P<key>Aggregated): \d+ IPs; flagged by k models: [\d:, ]*$"),
     re.compile(r"^(?P<key>New alerts since) [\d\-T:.Z+ ]+: \d+, from \d+ IPs$"),
     re.compile(r"^(?P<key>No last run): every flagged IP is judged$"),
+    re.compile(r"^(?P<key>Nothing new): models and agents not run$"),
     re.compile(r"^(?P<key>IPs to judge): \d+$"),
     re.compile(r"^(?P<key>Decisions): \d+ of \d+ IPs, banned: \d+"),  # " -> <path>" is cut off
     re.compile(r"^(?P<key>Last run saved)"),                             # " to <path>" is cut off
     re.compile(r"^(?P<key>Total): [\d.]+ s$"),
 ]
 # Steps of system/ban.py: a header, then one line per IP ("[ 12.3 s] #k/n ..."), counted, never shown
-STEP_HEADER = re.compile(r"^(?P<step>Decision agent|Survival model|Review agent): (?P<n>\d+) (banned )?IPs")
+# "Durations" is the agent's second prompt (final ban duration); "Review agent" was its name before the
+# two agents were merged into one, still read for the logs of older runs
+STEP_HEADER = re.compile(r"^(?P<step>Decision agent|Survival model|Durations|Review agent): (?P<n>\d+) (banned )?IPs")
 STEP_LINE = re.compile(r"^\[\s*(?P<s>[\d.]+) s\]\s+(?P<rest>.+)$")
 DECIDED = re.compile(r"^#\d+/\d+ (?P<answer>BAN|no ban)\s+\(confidence [^)]*\)$")
 NO_ANSWER = re.compile(r"^#\d+/\d+ no valid answer: not banned$")
 SURVIVAL = re.compile(r"^(?P<k>\d+)/(?P<n>\d+) have a recommended duration$")
-REVIEWED = re.compile(r"^#\d+/\d+ survival \S+ h -> ban \d+ h(?P<kept> \(not reviewed: survival kept\))?$")
+REVIEWED = re.compile(r"^#\d+/\d+ survival \S+ h -> ban \d+ h"
+                      r"(?P<kept> \((?:no valid answer|not reviewed): survival kept\))?$")
 
 
 def _now() -> str:
@@ -69,7 +73,7 @@ def _step_text(step: str, c: dict) -> str:
         if c["k"] is None:
             return f"Survival model: {c['n']} banned IPs..."
         return f"Survival model: {c['k']}/{c['n']} banned IPs have a recommended duration{took}"
-    return f"Review agent: {c['done']}/{c['n']} IPs (not reviewed, survival kept: {c['kept']}){took}"
+    return f"Ban durations: {c['done']}/{c['n']} banned IPs (no valid answer, survival kept: {c['kept']}){took}"
 
 
 def progress(log_path: Path | None) -> list[str]:
@@ -96,7 +100,7 @@ def progress(log_path: Path | None) -> list[str]:
                     c["no_answer"] += 1
                 elif step == "Survival model" and (d := SURVIVAL.match(rest)):
                     c["k"] = int(d["k"])
-                elif step == "Review agent" and (d := REVIEWED.match(rest)):
+                elif step in ("Durations", "Review agent") and (d := REVIEWED.match(rest)):
                     c["done"] += 1
                     c["kept"] += bool(d["kept"])
                 else:

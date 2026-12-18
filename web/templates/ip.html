@@ -30,7 +30,8 @@
   <h3>Ban duration</h3>
   <p>
     {{ d.duration.hours }} h
-    <span class="muted">(from the {{ d.duration.source }}{% if d.duration.recommended_hours is not none %};
+    {% set by = {"review": "agent", "survival": "survival model", "default": "default duration"} %}
+    <span class="muted">(set by the {{ by[d.duration.source] }}{% if d.duration.recommended_hours is not none %};
       survival model proposed {{ d.duration.recommended_hours }} h{% endif %})</span>
   </p>
   {% if d.duration.review_reason %}<p>{{ d.duration.review_reason }}</p>{% endif %}
