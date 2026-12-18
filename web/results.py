@@ -6,7 +6,7 @@ Every file is optional; missing parts come out as null / not_judged. All are wri
   aggregated.json   {"models": {name: note}, "ips": [{ip, n_flags, models_checked, models_not_checked, results}]}
   decisions.json    system/ban.py, the IPs judged in the last run: [{ip, ban, already_banned, confidence,
                     reason}], and for a ban also {recommended_ban_hours (survival model), ban_hours,
-                    reviewed, duration_reason (review agent)}
+                    reviewed, duration_reason (the agent's second prompt, on the survival duration)}
   last_run.json     {"processed_until": ...}
 """
 
@@ -95,8 +95,9 @@ def _status(decision: dict | None) -> str:
 
 
 def _duration(ip: str, r: Results) -> BanDuration:
-    """Ban duration of a banned IP. ban_hours is the review agent's answer; when it gave none
-    (reviewed false), ban.py keeps the survival model's duration, or 4 h if there is none."""
+    """Ban duration of a banned IP. ban_hours is the agent's answer to its second prompt; when it gave
+    none (reviewed false), ban.py keeps the survival model's duration. An IP without a survival
+    duration is not asked (no ban_hours): 4 h."""
     d = r.decisions.get(ip) or {}
     recommended = d.get("recommended_ban_hours")
     hours = d.get("ban_hours")

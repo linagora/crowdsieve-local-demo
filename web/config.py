@@ -38,7 +38,7 @@ CROWDSIEVE_SERVER = os.getenv("CROWDSIEVE_SERVER", "")  # name of a LAPI server 
 # Off by default: the demo CrowdSieve has no LAPI server (crowdsieve.yaml: lapi_servers: [])
 ENABLE_BAN = os.getenv("WEB_ENABLE_BAN", "false").lower() in ("1", "true", "yes")
 
-# Used when neither the review nor the survival model gives a duration (CrowdSec's default ban)
+# Used when neither the agent nor the survival model gives a duration (CrowdSec's default ban)
 DEFAULT_BAN_HOURS = 4
 
 # Pipeline run from the page (POST /api/runs): a separate process, one at a time.
