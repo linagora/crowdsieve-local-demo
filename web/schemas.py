@@ -49,10 +49,13 @@ class AgentDecision(BaseModel):
 
 class BanDuration(BaseModel):
     hours: int = Field(description="Duration used in the proposal")
-    source: Literal["review", "survival", "default"]
+    # field names kept from the separate review agent, so that the API does not change
+    source: Literal["review", "survival", "default"] = Field(
+        description="review: set by the agent from the survival duration; survival: the survival duration "
+                    "kept; default: no survival duration")
     recommended_hours: int | None = Field(None, description="Proposed by the survival model (RSF)")
-    reviewed: bool | None = Field(None, description="False: no valid answer from the review agent")
-    review_reason: str | None = None
+    reviewed: bool | None = Field(None, description="False: no valid answer from the agent on the duration")
+    review_reason: str | None = Field(None, description="The agent's reason for the duration")
 
 
 class ModelResult(BaseModel):
